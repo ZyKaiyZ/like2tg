@@ -7,15 +7,16 @@ from models import Platform
 
 
 class StateRepository:
-    def __init__(self, db_path: Path) -> None:
-        self._db_path: Final[Path] = db_path
+    def __init__(self, db_path: Path, journal_mode: str, timeout: float) -> None:
+        self.db_path: Final[Path] = db_path
+        self.journal_mode: Final[str] = journal_mode
+        self.timeout: Final[float] = timeout
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self._db_path, timeout=30.0)
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA synchronous = NORMAL;")
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.db_path, timeout=self.timeout)
+        conn.execute(f"PRAGMA journal_mode = {self.journal_mode};")
         return conn
 
     def _init_db(self) -> None:

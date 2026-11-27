@@ -30,7 +30,11 @@ class AppContainer:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AppContainer:
-        state_repo = StateRepository(db_path=Path(settings.DATABASE_PATH))
+        state_repo = StateRepository(
+            db_path=Path(settings.DATABASE_PATH),
+            journal_mode=settings.SQLITE_JOURNAL_MODE,
+            timeout=settings.SQLITE_TIMEOUT,
+        )
 
         bot = Bot(token=settings.TELEGRAM_BOT_TOKEN)
         publisher = TelegramPublisher(
