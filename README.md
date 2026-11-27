@@ -1,47 +1,91 @@
-# Like2TG
+# like2tg
 
-將 X 帳號按讚的貼文輪詢後發到 Telegram 私人頻道。採用非官方 Twikit 與 Cookie；不需要 X 官方 API，但 X 可能隨時變更介面、限制存取或使 Cookie 失效。
+一個輕量、模組化的非同步背景機器人，定期抓取你在 X (Twitter) 上的最新按讚貼文，並自動增量轉發至指定的 Telegram 頻道或群組。
 
-## 準備
+## 核心特性
 
-1. 安裝 Python 3.13 以上與 [uv](https://docs.astral.sh/uv/)。
-2. 透過 Telegram 的 BotFather 建立 bot，加入私人頻道並設為有發文權限的管理員。取得頻道的數字 chat ID（通常以 `-100` 開頭）；可透過 Telegram Bot API 的 `getUpdates` 在頻道發文後取得 `channel_post.chat.id`。不要將 token 貼給任何第三方服務。
-3. 以自己的 X 帳號登入，將 Cookie 匯出至專案根目錄的 `cookies.json`。Twikit 預期的是名稱到值的 JSON 物件，例如 `{"auth_token": "...", "ct0": "..."}`，不是瀏覽器 Cookie 物件的陣列。必須使用自己帳號有效的 Cookie，且帳號須能讀取自己的按讚清單。
-4. 在專案根目錄建立 `.env`：
+* **增量同步機制：** 首次啟動時自動建立基準線（Baseline），後續僅抓取並推播新增的按讚貼文，避免歷史貼文洗版。
+* **狀態持久化：** 採用 SQLite（啟用 WAL 模式）記錄已同步的貼文狀態與游標，重啟程式不會重複推播。
+* **多媒體支援：** 自動解析貼文中的圖片（Photo）、影片（Video，自動挑選最高畫質 MP4 串流）與 GIF 動圖。
+* **風控與節流保護：** 支援單輪最大推播數限制（`DEFAULT_MAX_PUBLISH_PER_RUN`）、推播間隔延遲，以及 `429 Rate Limit` 與憑證過期例外處理。
 
-   ```dotenv
-   TG_BOT_TOKEN=你的_bot_token
-   TG_CHAT_ID=-100你的頻道ID
-   CHECK_INTERVAL=600
-   # X_COOKIES_FILE=cookies.json
-   # STATE_FILE=likes.sqlite3
-   ```
+## 環境需求
 
-5. 執行：
+* **Python：** `>= 3.13`
+* **套件管理工具：** [uv](https://docs.astral.sh/uv/)
+* **Telegram Bot：** 透過 [@BotFather](https://t.me/BotFather) 建立機器人並取得 Token，將機器人加入目標頻道／群組並賦予發送訊息權限。
+* **X (Twitter) Cookies：** 已登入 X 帳號的瀏覽器匯出 JSON 格式 Cookies 檔。
 
-   ```powershell
-   uv sync --group dev
-   uv run python src\main.py
-   ```
+## 快速開始
 
-程式必須持續執行才會輪詢，按 `Ctrl+C` 停止。`CHECK_INTERVAL` 是兩次同步之間的等待秒數，必須大於零；同步本身及 Telegram 發送也會耗時。出現授權錯誤時，重新匯出 Cookie 並重啟；程式不會自動將更新後的 Cookie 寫回檔案。
+### 1. 安裝依賴
 
-## 行為與限制
-
-- **首次啟動會推送 X 目前可分頁取得的所有既有按讚**，可能產生大量訊息與 API 流量。之後按讚也會推送；不能保證 X 會提供完整歷史或所有分頁。每次輪詢都會掃描可取得的清單，帳號按讚量大時可能很慢或遭遇速率限制。
-- 按來源帳號、頻道與貼文 ID 去重，成功發送後寫入 SQLite。重啟需保留 `likes.sqlite3`；刪除或更換資料庫、帳號或頻道會重新推送。已送出的貼文取消讚再重新按讚不會再次推送。舊版的 `sent_tweets.json` 不會自動匯入。
-- 貼文依清單順序反向發送；圖片、影片和 GIF 會附帶原文與連結。影片超過 50 MiB 時只發說明與連結；無可用 MP4 或網路錯誤會記錄錯誤並在下次輪詢重試。
-- Telegram 不支援跨訊息交易：若一篇貼文的部分媒體已送出後失敗，或送出後尚未寫入資料庫就中斷，重試可能造成重複。輪詢期間取消讚、X 清單缺漏或服務停機都可能導致漏送，無法保證即時或恰好一次投遞。
-- `.env`、Cookie 與資料庫均含敏感資料，請勿上傳或分享。使用自訂檔案路徑時也要確保不會被 Git 追蹤，並限制檔案權限。
-
-## 維護與測試
-
-`src\models.py` 是來源無關的貼文模型；`src\service.py` 定義來源、投遞及狀態介面；`src\x_source.py`、`src\delivery.py` 與 `src\storage.py` 是各自的實作。未來可新增社群來源並提供自己的帳號／頻道 scope；目前沒有實作 Instagram，能否讀取 IG 按讚取決於該平台提供的介面與權限。
-
-```powershell
-uv run pytest
-uv run ruff check src tests
-uv run pyright
+```bash
+uv sync
 ```
 
-測試使用模擬資料，不會連接真實 X 或 Telegram。
+### 2. 準備 X Cookies
+
+1. 在瀏覽器（Chrome / Edge / Brave）登入你的 X 帳號。
+2. 使用 Cookie 匯出擴充套件（例如 **Cookie-Editor**）在 `x.com` 頁面匯出 **JSON** 格式。
+3. 將檔案儲存至 `data/x_cookies.json`。
+
+### 3. 設定環境變數
+
+在專案根目錄建立 `.env` 檔案並填入以下設定：
+
+```env
+# Telegram 設定
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=
+TELEGRAM_THREAD_ID=
+
+# 檔案路徑
+X_COOKIES_PATH=
+DATABASE_PATH=
+
+# 排程與推播參數
+CHECK_INTERVAL=
+DEFAULT_FETCH_LIMIT=
+DEFAULT_MAX_PUBLISH_PER_RUN=
+DEFAULT_PUBLISH_INTERVAL_SECONDS=
+```
+
+### 4. 啟動機器人
+
+```bash
+uv run ./src/main.py
+```
+
+* 首次執行時，若資料庫尚無紀錄，機器人會建立初始基準線並發送提示訊息：`✅ X initialized, future likes will be synced automatically.`。
+* 之後每當你在 X 上按讚新貼文，機器人便會在下一個輪詢週期自動轉發至 Telegram。
+
+## 環境變數說明
+
+| 變數名稱 | 必填 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | 是 | - | Telegram Bot API Token |
+| `TELEGRAM_CHAT_ID` | 是 | - | 目標頻道或群組 ID（如 `-100...` 或 `@channel`） |
+| `TELEGRAM_THREAD_ID` | 否 | `None` | 若目標為超級群組的 Forum Topic，填入對應的 Topic ID |
+| `X_COOKIES_PATH` | 是 | - | X 登入憑證 Cookies JSON 檔案路徑 |
+| `DATABASE_PATH` | 否 | `data/state.db` | SQLite 狀態資料庫儲存路徑 |
+| `CHECK_INTERVAL` | 否 | `600` | 輪詢檢查間隔（秒），最小值 `30` |
+| `DEFAULT_FETCH_LIMIT` | 否 | `20` | 每次向 X 請求的最新按讚貼文數量上限 |
+| `DEFAULT_MAX_PUBLISH_PER_RUN` | 否 | `5` | 單輪最多推播幾則貼文，防止一次累積過多觸發風控 |
+| `DEFAULT_PUBLISH_INTERVAL_SECONDS` | 否 | `1.5` | 每則推播之間的發送延遲秒數 |
+
+## 開發與程式碼品質檢查
+
+本專案使用 `ruff` 進行格式化與 Lint，`pyright` 進行嚴格靜態型別檢查，`pytest` 執行測試：
+
+```bash
+# 程式碼檢查與自動格式化
+uv run ruff check --fix .
+uv run ruff format .
+
+# 靜態型別檢查 (Strict Mode)
+uv run pyright
+
+# 執行單元測試與覆蓋率報告
+uv run pytest
+```
