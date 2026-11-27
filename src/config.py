@@ -24,12 +24,9 @@ class Settings(BaseSettings):
     X_COOKIES_PATH: Path
 
     # Persistence & Scheduler
-    DATABASE_PATH: Path = Path("data/state.db")
+    DATABASE_PATH: Path = Path("data/state.json")
     CHECK_INTERVAL: int = Field(default=600, ge=30)
     DEFAULT_FETCH_LIMIT: int = Field(default=20, ge=1, le=100)
     DEFAULT_MAX_PUBLISH_PER_RUN: int = Field(default=5, ge=1, le=50)
     DEFAULT_PUBLISH_INTERVAL_SECONDS: float = Field(default=1.5, ge=0.0)
 
-    # SQLite
-    SQLITE_JOURNAL_MODE: str = Field(default="DELETE")
-    SQLITE_TIMEOUT: float = Field(default=30.0)

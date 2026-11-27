@@ -1,5 +1,7 @@
 import asyncio
-import sqlite3
+import json
+import os
+import threading
 from pathlib import Path
 from typing import Final
 
@@ -7,100 +9,74 @@ from models import Platform
 
 
 class StateRepository:
-    def __init__(self, db_path: Path, journal_mode: str, timeout: float) -> None:
-        self.db_path: Final[Path] = db_path
-        self.journal_mode: Final[str] = journal_mode
-        self.timeout: Final[float] = timeout
-        self._init_db()
+    def __init__(self, state_path: Path) -> None:
+        self.state_path: Final[Path] = state_path
+        self._lock: Final[threading.Lock] = threading.Lock()
+        self._initialized_platforms: set[str] = set()
+        self._sent_posts: set[str] = set()
+        self._init_state()
 
-    def _connect(self) -> sqlite3.Connection:
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.db_path, timeout=self.timeout)
-        conn.execute(f"PRAGMA journal_mode = {self.journal_mode};")
-        return conn
+    def _init_state(self) -> None:
+        with self._lock:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.state_path.exists():
+                self._save_unlocked()
+                return
 
-    def _init_db(self) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS initialized_platforms (
-                    platform TEXT PRIMARY KEY
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sent_posts (
-                    unique_key TEXT PRIMARY KEY
-                )
-                """
-            )
+            raw = self.state_path.read_text(encoding="utf-8").strip()
+            if not raw:
+                self._save_unlocked()
+                return
+
+            data = json.loads(raw)
+            self._initialized_platforms = set(data.get("initialized_platforms", []))
+            self._sent_posts = set(data.get("sent_posts", []))
+
+    def _save_unlocked(self) -> None:
+        payload = {
+            "initialized_platforms": sorted(self._initialized_platforms),
+            "sent_posts": sorted(self._sent_posts),
+        }
+        tmp_path = self.state_path.with_name(f".{self.state_path.name}.tmp.{os.getpid()}")
+        tmp_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, self.state_path)
 
     async def is_initialized(self, platform: Platform) -> bool:
-        """
-        Check if the given platform has been initialized.
-        Args:
-            platform (Platform): The platform to check.
-        Returns:
-            bool: True if the platform is initialized, False otherwise.
-        """
         return await asyncio.to_thread(self._query_initialized, platform)
 
-    async def mark_initialized(self, platform: Platform):
-        """
-        Mark the given platform as initialized.
-        Args:
-            platform (Platform): The platform to mark as initialized.
-        """
+    async def mark_initialized(self, platform: Platform) -> None:
         await asyncio.to_thread(self._write_initialized, platform)
 
     async def has_sent(self, unique_key: str) -> bool:
-        """
-        Check if a post with the given unique key has been sent.
-        Args:
-            unique_key (str): The unique key of the post.
-        Returns:
-            bool: True if the post has been sent, False otherwise.
-        """
         return await asyncio.to_thread(self._query_has_sent, unique_key)
 
-    async def mark_sent(self, keys: list[str]):
-        """
-        Mark the posts with the given unique keys as sent.
-        Args:
-            keys (list[str]): The list of unique keys of the posts to mark as sent.
-        """
+    async def mark_sent(self, keys: list[str]) -> None:
         if not keys:
             return
         await asyncio.to_thread(self._write_sent_keys, keys)
 
     def _query_initialized(self, platform: Platform) -> bool:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "SELECT 1 FROM initialized_platforms WHERE platform = ? LIMIT 1",
-                (platform.value,),
-            )
-            return cursor.fetchone() is not None
+        with self._lock:
+            return platform.value in self._initialized_platforms
 
-    def _write_initialized(self, platform: Platform):
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO initialized_platforms (platform) VALUES (?)",
-                (platform.value,),
-            )
+    def _write_initialized(self, platform: Platform) -> None:
+        with self._lock:
+            if platform.value in self._initialized_platforms:
+                return
+            self._initialized_platforms.add(platform.value)
+            self._save_unlocked()
 
     def _query_has_sent(self, unique_key: str) -> bool:
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "SELECT 1 FROM sent_posts WHERE unique_key = ? LIMIT 1",
-                (unique_key,),
-            )
-            return cursor.fetchone() is not None
+        with self._lock:
+            return unique_key in self._sent_posts
 
-    def _write_sent_keys(self, keys: list[str]):
-        rows = [(key,) for key in keys]
-        with self._connect() as conn:
-            conn.executemany(
-                "INSERT OR IGNORE INTO sent_posts (unique_key) VALUES (?)",
-                rows,
-            )
+    def _write_sent_keys(self, keys: list[str]) -> None:
+        with self._lock:
+            new_keys = [key for key in keys if key not in self._sent_posts]
+            if not new_keys:
+                return
+            self._sent_posts.update(new_keys)
+            self._save_unlocked()
