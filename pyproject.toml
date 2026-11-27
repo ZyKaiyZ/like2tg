@@ -1,0 +1,116 @@
+[project]
+name = "like2tg"
+version = "0.1.0"
+description = "A bot to forward liked posts to Telegram"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx>=0.28.1",
+    "loguru>=0.8.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "python-telegram-bot>=22.8",
+    "twifork>=2.4.1"
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-mock>=3.17.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "pyright>=1.1.411",
+    "pre-commit>=4.7.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+norecursedirs = [
+    ".git",
+    ".venv",
+    "venv",
+    "env",
+    "node_modules",
+    "__pycache__",
+    ".vscode",
+]
+addopts = [
+    "--cov=src",
+    "--cov-report=html",
+    "--cov-report=xml",
+    "--cov-report=term-missing",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning",
+]
+
+[tool.coverage.run]
+branch = true
+omit = [
+    "tests/*",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+exclude = [
+    ".git",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".venv",
+    "venv",
+    "__pypackages__",
+    "__pycache__",
+    "env",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors (基本語法錯誤)
+    "W",   # pycodestyle warnings (基本語法警告)
+    "F",   # pyflakes (未使用的變數、import 等)
+    "I",   # isort (自動幫你把 import 照字母與內建/第三方套件排好)
+    "B",   # flake8-bugbear (找出容易引發 Bug 的寫法)
+    "UP",  # pyupgrade (自動建議較新的 Python 語法，例如把 Dict 換成 dict)
+    "C4",  # flake8-comprehensions (優化 List/Dict 條件推導式)
+    "SIM", # flake8-simplify (建議更簡潔的寫法)
+    "PT",  # flake8-pytest-style (針對 pytest 的最佳實踐)
+    "RET", # flake8-return (針對 return 的最佳實踐)
+    "RUF", # ruff (針對 ruff 的最佳實踐)
+]
+ignore = [
+    "B008",   # 允許在函式的預設引數中，放入函式或類別的呼叫
+    "RUF001", # 允許中文文字中的全形標點
+    "RUF002", # 允許 Docstring 中的全形混淆字元
+    "RUF003", # 允許註解 (Comment) 中的全形混淆字元
+]
+fixable = ["ALL"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pyright]
+include = ["src"]
+exclude = [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.*",
+    ".venv",
+    "venv",
+    "env",
+]
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false
+
+[tool.uv]
+native-tls = true
+
+# NOTE:
+# > ruff check --fix . ; ruff format .
+# > uv lock --upgrade
